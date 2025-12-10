@@ -1,0 +1,78 @@
+# Generic CSV Plotter Configuration Template
+# Uncomment and modify the options you need
+
+# Plotting backend: "matplotlib" or "plotly"
+# backend = "matplotlib"
+
+# CSV column name for x-axis data
+# x_column = "x"
+
+# CSV column name(s) for y-axis data (string or list of strings)
+# y_column = "y"
+# y_column = ["y1", "y2"]
+
+# Plot type: "line", "bar", or "scatter"
+# plot_type = "line"
+
+# Display legend (true/false)
+# legend = true
+
+# For bar plots: show value labels on top of bars (true/false)
+# bar_count_labels = false
+
+# Plot title
+# title = "CSV Data Plot"
+
+# X-axis label (if not set, uses column name)
+# x_label = "X Axis"
+
+# Y-axis label (if not set, uses column name)
+# y_label = "Y Axis"
+
+# Y-axis limits (optional)
+# y_limit_min = 0
+# y_limit_max = 100
+
+# Y-axis scale: "linear" or "log"
+# y_scale = "linear"
+
+# Sort data by x-axis column before plotting
+# sort_by_x = false
+
+# X-axis tick interval (show every Nth tick, useful for dense data)
+# x_tick_interval = 7  # Show every 7th tick
+
+# Y-axis tick interval (show every Nth tick)
+# y_tick_interval = 5  # Show every 5th tick
+
+# Custom x-axis tick positions/labels (list or range)
+# x_ticks = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+# x_tick_labels = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J"]
+
+# Custom y-axis tick positions
+# y_ticks = [0, 10, 20, 30, 40]
+
+# Save to file (true/false)
+# savefile = false
+
+# Output filename ("auto" generates from CSV name, or specify path)
+# filename = "auto"
+
+# CSV separator character
+# csv_separator = ";"
+
+# Case-sensitive column matching (true/false)
+# case_sensitive_columns = true
+
+# Decimal separator used in CSV
+# decimal_separator = ","  # European format
+
+# Thousand separator (if used)
+# thousand_separator = "."  # For numbers like 1.000,50
+
+# Figure size [width, height] in inches
+# figsize = [12, 7]
+
+# Rotate x-axis labels (degrees)
+# x_tick_rotation = 0
+

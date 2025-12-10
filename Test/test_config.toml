@@ -1,0 +1,16 @@
+# Test configuration for graph.py
+x_column = "Position"
+y_column = ["Average salary", "Median", "90% fractile"]
+plot_type = "line"
+title = "(TEST DATA) Salary distribution by role"
+x_label = "Role"
+y_label = "Salary (EUR)"
+figsize = [14, 8]
+x_tick_rotation = 45
+y_limit_min = 20000
+y_limit_max = 120000
+y_scale = "linear"
+legend = true
+sort_by_x = false
+savefile = true
+filename = "auto"

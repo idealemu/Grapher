@@ -1,0 +1,22 @@
+# # Core data handling
+# pandas==1.5.0
+
+# # Plotting backends
+# matplotlib==3.6.0
+# plotly==5.10.0
+
+# # TOML support for Python < 3.11 (tomllib is in stdlib from 3.11+)
+# tomli==2.0.0; python_version < "3.11"
+# tomli-w==1.0.0
+
+
+# Core data handling
+pandas==2.3.3
+
+# Plotting backends
+matplotlib==3.10.7
+plotly==6.5.0
+
+# TOML support for Python < 3.11 (tomllib is in stdlib from 3.11+)
+tomli==2.3.0; python_version < "3.11"
+tomli-w==1.2.0
