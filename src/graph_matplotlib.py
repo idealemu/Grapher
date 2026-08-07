@@ -219,3 +219,139 @@ def save_or_show_plot(fig: plt.Figure, csv_path: str, config: Dict[str, Any]) ->
     else:
         plt.show()
 
+
+
+def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
+                      config: Dict[str, Any]) -> plt.Figure:
+    """Plot multiple datasets on the same figure, one line per CSV file."""
+    # Option: plot_type
+    plot_type = config.get("plot_type", "line")
+
+    # Option: title
+    title = config.get("title", "CSV Data Plot")
+
+    # Option: legend
+    legend = config.get("legend", True)
+
+    # Option: bar_count_labels
+    bar_labels = config.get("bar_count_labels", False)
+
+    # Option: sort_by_x
+    sort_by_x = config.get("sort_by_x", False)
+
+    # Option: x_label
+    x_label = config.get("x_label", config["x_column"])
+
+    # Option: y_label
+    y_label = config.get("y_label", None)
+
+    # Option: figsize
+    figsize = config.get("figsize", [12, 7])
+
+    # Option: x_tick_rotation
+    x_tick_rotation = config.get("x_tick_rotation", 0)
+
+    # Get validated columns from config
+    actual_x, actual_y_columns = config['_validated_columns']
+
+    if y_label is None:
+        y_label = actual_y_columns[0] if len(actual_y_columns) == 1 else "Values"
+
+    fig, ax = plt.subplots(figsize=figsize)
+
+    # Option: y_limit_min, y_limit_max
+    y_limit_min = config.get("y_limit_min", None)
+    y_limit_max = config.get("y_limit_max", None)
+    if y_limit_min is not None or y_limit_max is not None:
+        ax.set_ylim(y_limit_min, y_limit_max)
+
+    # Option: y_scale
+    y_scale = config.get("y_scale", "linear")
+    if y_scale == "log":
+        ax.set_yscale("log")
+    elif y_scale != "linear":
+        print(f"Warning: Unknown y_scale '{y_scale}', using linear")
+
+    # Format y-axis to show proper numbers - only for linear scale
+    # This prevents AttributeError with LogFormatterSciNotation
+    if y_scale == "linear":
+        ax.ticklabel_format(style='plain', axis='y')
+
+    n_datasets = len(dataframes)
+    n_y_cols = len(actual_y_columns)
+
+    # Plot each dataset, labeling each trace with its CSV filename stem
+    for ds_idx, (df, csv_name) in enumerate(zip(dataframes, csv_names)):
+        if sort_by_x:
+            df_sorted = df.sort_values(by=actual_x).reset_index(drop=True)
+        else:
+            df_sorted = df.copy()
+
+        x_data = df_sorted[actual_x]
+
+        for i, col in enumerate(actual_y_columns):
+            y_data = df_sorted[col]
+            # Trace label is the CSV filename so the legend maps each line
+            label = csv_name
+
+            # Option: plot_type
+            if plot_type == "line":
+                ax.plot(x_data, y_data, label=label, marker='o', linewidth=2)
+            elif plot_type == "bar":
+                width = 0.8 / (n_datasets * n_y_cols) if (n_datasets > 1 or n_y_cols > 1) else 0.8
+                bar_offset = (ds_idx * n_y_cols + i) * width
+                if n_datasets > 1 or n_y_cols > 1:
+                    x_pos = range(len(x_data))
+                    bars = ax.bar([p + bar_offset for p in x_pos], y_data,
+                                  width=width, label=label, alpha=0.8)
+                else:
+                    bars = ax.bar(x_data, y_data, label=label, alpha=0.8)
+                # Option: bar_count_labels
+                if bar_labels:
+                    for bar in bars:
+                        height = bar.get_height()
+                        if not pd.isna(height):
+                            ax.annotate(f'{height:.0f}',
+                                        xy=(bar.get_x() + bar.get_width() / 2,
+                                            height),
+                                        xytext=(0, 3),
+                                        textcoords="offset points",
+                                        ha='center', va='bottom')
+            elif plot_type == "scatter":
+                ax.scatter(x_data, y_data, label=label, alpha=0.7, s=50)
+            else:
+                raise ValueError(f"Unsupported plot type '{plot_type}'. Use 'line', 'bar', or 'scatter'.")
+
+    ax.set_title(title, fontsize=14, fontweight='bold')
+    ax.set_xlabel(x_label, fontsize=12)
+    ax.set_ylabel(y_label, fontsize=12)
+
+    explicit_x_ticks = "x_ticks" in config
+    explicit_y_ticks = "y_ticks" in config
+
+    if explicit_x_ticks:
+        ax.set_xticks(config["x_ticks"])
+
+    # Option: x_tick_labels
+    if "x_tick_labels" in config:
+        ax.set_xticklabels(config["x_tick_labels"])
+
+    # Option: y_ticks
+    if explicit_y_ticks:
+        ax.set_yticks(config["y_ticks"])
+
+    apply_tick_interval(ax, 'x', config, explicit_x_ticks)
+    apply_tick_interval(ax, 'y', config, explicit_y_ticks)
+
+    # Option: x_tick_rotation
+    if x_tick_rotation != 0:
+        plt.setp(ax.get_xticklabels(), rotation=x_tick_rotation, ha='right')
+
+    # Option: legend - always shown in multi mode to identify each file's line
+    if legend:
+        ax.legend(loc='best')
+
+    ax.grid(True, alpha=0.3)
+
+    plt.tight_layout()
+    return fig

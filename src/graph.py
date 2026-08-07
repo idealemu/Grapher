@@ -38,7 +38,7 @@ def parse_arguments() -> argparse.Namespace:
         description="Generic CSV plotting script with TOML configuration and pluggable backends"
     )
     parser.add_argument(
-        "csv_file", nargs="?", help="Path to CSV file (optional if --create or --list-options is used)"
+        "csv_file", nargs="*", help="Path(s) to CSV file(s) (optional if --create or --list-options is used)"
     )
     parser.add_argument(
         "--config", "-c", default="config.toml", help="Path to config TOML file (default: config.toml)"
@@ -53,6 +53,7 @@ def parse_arguments() -> argparse.Namespace:
         "--backend", choices=["matplotlib", "plotly"], 
         help="Override the plotting backend (matplotlib or plotly)"
     )
+
     return parser.parse_args()
 
 
@@ -191,9 +192,16 @@ def validate_columns(df: pd.DataFrame, x_col: str, y_col: str | list[str], confi
     return actual_x, actual_y
 
 
-def create_and_save_plot(df: pd.DataFrame, csv_path: str, config: dict[str, Any], backend: str) -> None:
-    """Delegate to appropriate backend for plotting."""
-    # Validate columns first
+def create_and_save_plot(df: pd.DataFrame, csv_path: str, config: dict[str, Any],
+                         backend: str,
+                         all_dfs: list[pd.DataFrame] | None = None,
+                         csv_names: list[str] | None = None) -> None:
+    """Delegate to appropriate backend for plotting.
+
+    If all_dfs/csv_names are provided (multi-CSV mode), all datasets are
+    plotted together on a single figure, each labeled by its CSV filename.
+    """
+    # Validate columns first (on the first dataframe)
     x_col = config["x_column"]
     y_col = config["y_column"]
     actual_x, actual_y_columns = validate_columns(df, x_col, y_col, config)
@@ -202,14 +210,36 @@ def create_and_save_plot(df: pd.DataFrame, csv_path: str, config: dict[str, Any]
     config['_validated_columns'] = (actual_x, actual_y_columns)
 
     if backend == "matplotlib":
-        fig = graph_matplotlib.create_plot(df, config)
-        graph_matplotlib.save_or_show_plot(fig, csv_path, config)
+        if all_dfs is not None:
+            fig = graph_matplotlib.create_multi_plot(all_dfs, csv_names, config)
+            graph_matplotlib.save_or_show_plot(fig, csv_path, config)
+        else:
+            fig = graph_matplotlib.create_plot(df, config)
+            graph_matplotlib.save_or_show_plot(fig, csv_path, config)
     elif backend == "plotly":
-        fig = graph_plotly.create_plot(df, config)
-        graph_plotly.save_or_show_plot(fig, csv_path, config)
+        if all_dfs is not None:
+            fig = graph_plotly.create_multi_plot(all_dfs, csv_names, config)
+            graph_plotly.save_or_show_plot(fig, csv_path, config)
+        else:
+            fig = graph_plotly.create_plot(df, config)
+            graph_plotly.save_or_show_plot(fig, csv_path, config)
     else:
         print(f"Error: Unsupported backend '{backend}'. Use 'matplotlib' or 'plotly'.")
         sys.exit(1)
+
+def assert_same_columns(dataframes: list[pd.DataFrame], csv_paths: list[str]) -> None:
+    """Assert that all dataframes share identical column names."""
+    if len(dataframes) < 2:
+        return
+    reference_cols = list(dataframes[0].columns)
+    for df, path in zip(dataframes[1:], csv_paths[1:]):
+        other_cols = list(df.columns)
+        if other_cols != reference_cols:
+            print(f"Error: CSV files have mismatched columns.")
+            print(f"  Reference file:  {csv_paths[0]} -> {reference_cols}")
+            print(f"  Mismatched file: {path}      -> {other_cols}")
+            print("All CSV files must have identical column names to be plotted together.")
+            sys.exit(1)
 
 
 def main() -> None:
@@ -250,11 +280,18 @@ def main() -> None:
             sys.exit(1)
 
     # Read CSV data
-    df = read_data(args.csv_file, config)
-
-    # Create and display/save plot using selected backend
-    create_and_save_plot(df, args.csv_file, config, backend)
-
+    csv_paths = args.csv_file
+    if len(csv_paths) == 1:
+        # Single CSV: original behaviour
+        df = read_data(csv_paths[0], config)
+        create_and_save_plot(df, csv_paths[0], config, backend)
+    else:
+        # Multi-CSV: read all, verify identical columns, plot together
+        dataframes = [read_data(path, config) for path in csv_paths]
+        assert_same_columns(dataframes, csv_paths)
+        csv_names = [Path(path).stem for path in csv_paths]
+        create_and_save_plot(dataframes[0], csv_paths[0], config, backend,
+                             all_dfs=dataframes, csv_names=csv_names)
 
 if __name__ == "__main__":
     main()
