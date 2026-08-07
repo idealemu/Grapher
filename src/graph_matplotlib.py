@@ -219,8 +219,6 @@ def save_or_show_plot(fig: plt.Figure, csv_path: str, config: Dict[str, Any]) ->
     else:
         plt.show()
 
-
-
 def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
                       config: Dict[str, Any]) -> plt.Figure:
     """Plot multiple datasets on the same figure, one line per CSV file."""
@@ -257,6 +255,28 @@ def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
     if y_label is None:
         y_label = actual_y_columns[0] if len(actual_y_columns) == 1 else "Values"
 
+    n_datasets = len(dataframes)
+    n_y_cols = len(actual_y_columns)
+
+    # ----- sort_by_x: single global chronological x ordering across ALL datasets
+    global_x = None
+    plot_dfs: list[pd.DataFrame] = []
+    if sort_by_x:
+        combined_x = pd.concat([df[actual_x] for df in dataframes], ignore_index=True)
+        try:
+            global_x = combined_x.sort_values().drop_duplicates().tolist()
+        except TypeError:
+            # Mixed / non-sortable types: fall back to string sort
+            global_x = combined_x.astype(str).sort_values().drop_duplicates().tolist()
+        x_positions = {v: i for i, v in enumerate(global_x)}
+        for df in dataframes:
+            d = df.copy()
+            d['_x_pos'] = d[actual_x].map(x_positions)
+            d = d.sort_values('_x_pos')  # keep each line in chronological order
+            plot_dfs.append(d)
+    else:
+        plot_dfs = [df.copy() for df in dataframes]
+
     fig, ax = plt.subplots(figsize=figsize)
 
     # Option: y_limit_min, y_limit_max
@@ -272,27 +292,17 @@ def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
     elif y_scale != "linear":
         print(f"Warning: Unknown y_scale '{y_scale}', using linear")
 
-    # Format y-axis to show proper numbers - only for linear scale
-    # This prevents AttributeError with LogFormatterSciNotation
     if y_scale == "linear":
         ax.ticklabel_format(style='plain', axis='y')
 
-    n_datasets = len(dataframes)
-    n_y_cols = len(actual_y_columns)
-
     # Plot each dataset, labeling each trace with its CSV filename stem
-    for ds_idx, (df, csv_name) in enumerate(zip(dataframes, csv_names)):
-        if sort_by_x:
-            df_sorted = df.sort_values(by=actual_x).reset_index(drop=True)
-        else:
-            df_sorted = df.copy()
-
-        x_data = df_sorted[actual_x]
+    for ds_idx, (df, csv_name) in enumerate(zip(plot_dfs, csv_names)):
+        # When sorting, plot against the shared chronological indices
+        x_data = df['_x_pos'] if sort_by_x else df[actual_x]
 
         for i, col in enumerate(actual_y_columns):
-            y_data = df_sorted[col]
-            # Trace label is the CSV filename so the legend maps each line
-            label = csv_name
+            y_data = df[col]
+            label = csv_name  # legend maps each line to its CSV file
 
             # Option: plot_type
             if plot_type == "line":
@@ -312,8 +322,7 @@ def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
                         height = bar.get_height()
                         if not pd.isna(height):
                             ax.annotate(f'{height:.0f}',
-                                        xy=(bar.get_x() + bar.get_width() / 2,
-                                            height),
+                                        xy=(bar.get_x() + bar.get_width() / 2, height),
                                         xytext=(0, 3),
                                         textcoords="offset points",
                                         ha='center', va='bottom')
@@ -326,9 +335,12 @@ def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
     ax.set_xlabel(x_label, fontsize=12)
     ax.set_ylabel(y_label, fontsize=12)
 
+    # ----- Force a chronological category axis when sort_by_x is on -----
+    # Position ticks at each global x value and label them with the real values.
     explicit_x_ticks = "x_ticks" in config
-    explicit_y_ticks = "y_ticks" in config
-
+    if sort_by_x and global_x is not None and not explicit_x_ticks:
+        ax.set_xticks(range(len(global_x)))
+        ax.set_xticklabels(global_x)
     if explicit_x_ticks:
         ax.set_xticks(config["x_ticks"])
 
@@ -337,6 +349,7 @@ def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
         ax.set_xticklabels(config["x_tick_labels"])
 
     # Option: y_ticks
+    explicit_y_ticks = "y_ticks" in config
     if explicit_y_ticks:
         ax.set_yticks(config["y_ticks"])
 

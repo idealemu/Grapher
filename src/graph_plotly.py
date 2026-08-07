@@ -197,8 +197,6 @@ def save_or_show_plot(fig: go.Figure, csv_path: str, config: Dict[str, Any]) -> 
     else:
         fig.show()
 
-
-
 def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
                       config: Dict[str, Any]) -> go.Figure:
     """Plot multiple datasets on the same plotly figure, one trace per CSV file."""
@@ -235,20 +233,32 @@ def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
     n_datasets = len(dataframes)
     n_y_cols = len(actual_y_columns)
 
-    # Create figure
+    # ----- sort_by_x: single global chronological x ordering across ALL datasets
+    global_x = None
+    plot_dfs: list[pd.DataFrame] = []
+    if sort_by_x:
+        combined_x = pd.concat([df[actual_x] for df in dataframes], ignore_index=True)
+        try:
+            global_x = combined_x.sort_values().drop_duplicates().tolist()
+        except TypeError:
+            global_x = combined_x.astype(str).sort_values().drop_duplicates().tolist()
+        x_positions = {v: i for i, v in enumerate(global_x)}
+        for df in dataframes:
+            d = df.copy()
+            d['_x_pos'] = d[actual_x].map(x_positions)
+            d = d.sort_values('_x_pos')
+            plot_dfs.append(d)
+    else:
+        plot_dfs = [df.copy() for df in dataframes]
+
     fig = go.Figure()
 
     # Add traces, labeling each with its CSV filename stem
-    for ds_idx, (df, csv_name) in enumerate(zip(dataframes, csv_names)):
-        if sort_by_x:
-            df_sorted = df.sort_values(by=actual_x).reset_index(drop=True)
-        else:
-            df_sorted = df.copy()
-
-        x_data = df_sorted[actual_x]
+    for ds_idx, (df, csv_name) in enumerate(zip(plot_dfs, csv_names)):
+        x_data = df['_x_pos'] if sort_by_x else df[actual_x]
 
         for i, col in enumerate(actual_y_columns):
-            y_data = df_sorted[col]
+            y_data = df[col]
             name = csv_name  # trace name maps it to its CSV file
 
             # Option: plot_type
@@ -288,7 +298,6 @@ def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
         'title': title,
         'xaxis_title': x_label,
         'yaxis_title': y_label,
-        # Option: legend - always shown in multi mode to identify each file's trace
         'showlegend': legend,
         'width': int(figsize[0] * 100),
         'height': int(figsize[1] * 100),
@@ -313,6 +322,16 @@ def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
 
     if yaxis_dict:
         layout_updates['yaxis'] = yaxis_dict
+
+    # ----- Force a chronological x-axis when sort_by_x is on -----
+    # Ticks sit at the integer indices (0..n) and are relabelled with real values.
+    if sort_by_x and global_x is not None and "x_ticks" not in config:
+        fig.update_xaxes(
+            tickvals=list(range(len(global_x))),
+            ticktext=[str(v) for v in global_x]
+        )
+    elif "x_ticks" in config:
+        fig.update_xaxes(tickvals=config["x_ticks"])
 
     fig.update_layout(**layout_updates)
 
