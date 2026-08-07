@@ -10,7 +10,8 @@ Usage:
 import argparse
 import sys
 from pathlib import Path
-from typing import Dict, Any, List, Union
+from typing import Any
+
 import pandas as pd
 
 # TOML support for Python < 3.11
@@ -99,7 +100,7 @@ def create_template_config() -> None:
         sys.exit(1)
 
 
-def load_config(config_path: str) -> Dict[str, Any]:
+def load_config(config_path: str) -> dict[str, Any]:
     """Load configuration from TOML file."""
     try:
         with open(config_path, "rb") as f:
@@ -114,7 +115,7 @@ def load_config(config_path: str) -> Dict[str, Any]:
         sys.exit(1)
 
 
-def read_data(csv_path: str, config: Dict[str, Any]) -> pd.DataFrame:
+def read_data(csv_path: str, config: dict[str, Any]) -> pd.DataFrame:
     """Read and validate CSV data."""
     # Option: csv_separator
     separator = config.get("csv_separator", ",")
@@ -152,7 +153,7 @@ def read_data(csv_path: str, config: Dict[str, Any]) -> pd.DataFrame:
     return df
 
 
-def validate_columns(df: pd.DataFrame, x_col: str, y_col: Union[str, List[str]], config: Dict[str, Any]) -> tuple:
+def validate_columns(df: pd.DataFrame, x_col: str, y_col: str | list[str], config: dict[str, Any]) -> tuple:
     """Validate that required columns exist in the dataframe."""
     # Option: case_sensitive_columns
     case_sensitive = config.get("case_sensitive_columns", True)
@@ -190,7 +191,7 @@ def validate_columns(df: pd.DataFrame, x_col: str, y_col: Union[str, List[str]],
     return actual_x, actual_y
 
 
-def create_and_save_plot(df: pd.DataFrame, csv_path: str, config: Dict[str, Any], backend: str) -> None:
+def create_and_save_plot(df: pd.DataFrame, csv_path: str, config: dict[str, Any], backend: str) -> None:
     """Delegate to appropriate backend for plotting."""
     # Validate columns first
     x_col = config["x_column"]
