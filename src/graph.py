@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
 Generic CSV plotting script with TOML configuration and pluggable backends.
+
 Usage:
     python graph.py data.csv --config config.toml
     python graph.py --create  # Creates template config.toml
@@ -28,30 +29,45 @@ import graph_plotly
 try:
     from Internal.config_options import CONFIG_OPTIONS
 except ImportError:
-    print("Error: Internal/config_options.py not found. Please ensure the Internal/ directory exists with config_options.py")
+    print(
+        "Error: Internal/config_options.py not found. Please ensure the "
+        "Internal/ directory exists with config_options.py"
+    )
     sys.exit(1)
 
 
 def parse_arguments() -> argparse.Namespace:
     """Parse command-line arguments."""
     parser = argparse.ArgumentParser(
-        description="Generic CSV plotting script with TOML configuration and pluggable backends"
+        description="Generic CSV plotting script with TOML configuration and "
+        "pluggable backends"
     )
     parser.add_argument(
-        "csv_file", nargs="*", help="Path(s) to CSV file(s) (optional if --create or --list-options is used)"
+        "csv_files",
+        nargs="*",
+        help="Path(s) to CSV file(s) (optional if --create or --list-options "
+        "is used)",
     )
     parser.add_argument(
-        "--config", "-c", default="config.toml", help="Path to config TOML file (default: config.toml)"
+        "--config",
+        "-c",
+        default="config.toml",
+        help="Path to config TOML file (default: config.toml)",
     )
     parser.add_argument(
-        "--create", action="store_true", help="Create a template config.toml and exit"
+        "--create",
+        action="store_true",
+        help="Create a template config.toml and exit",
     )
     parser.add_argument(
-        "--list-options", action="store_true", help="List all available configuration options"
+        "--list-options",
+        action="store_true",
+        help="List all available configuration options",
     )
     parser.add_argument(
-        "--backend", choices=["matplotlib", "plotly"], 
-        help="Override the plotting backend (matplotlib or plotly)"
+        "--backend",
+        choices=["matplotlib", "plotly"],
+        help="Override the plotting backend (matplotlib or plotly)",
     )
 
     return parser.parse_args()
@@ -73,46 +89,53 @@ def load_template_config() -> str:
     if not template_path.exists():
         raise FileNotFoundError(
             f"Template file not found: {template_path}\n"
-            "Please ensure Internal/templateConfig.toml exists in the script directory."
+            "Please ensure Internal/templateConfig.toml exists in the script "
+            "directory."
         )
 
     try:
-        with open(template_path, "r", encoding='utf-8') as f:
-            return f.read()
-    except Exception as e:
-        raise RuntimeError(f"Error loading template file: {e}")
+        with open(template_path, "r", encoding="utf-8") as file:
+            return file.read()
+    except Exception as error:
+        raise RuntimeError(f"Error loading template file: {error}") from error
 
 
 def create_template_config() -> None:
     """Create a template configuration file."""
     config_path = Path("config.toml")
     if config_path.exists():
-        print(f"Error: {config_path} already exists. Remove it first or choose a different name.")
+        print(
+            f"Error: {config_path} already exists. Remove it first or choose a "
+            "different name."
+        )
         sys.exit(1)
 
     try:
         template_content = load_template_config()
-        with open(config_path, "w", encoding='utf-8') as f:
-            f.write(template_content)
+        with open(config_path, "w", encoding="utf-8") as file:
+            file.write(template_content)
         print(f"Created template configuration: {config_path.absolute()}")
-        print("Edit the file, uncomment needed options, then run: python graph.py your_data.csv")
-    except Exception as e:
-        print(f"Error creating template: {e}")
+        print(
+            "Edit the file, uncomment needed options, then run: python "
+            "graph.py your_data.csv"
+        )
+    except Exception as error:
+        print(f"Error creating template: {error}")
         sys.exit(1)
 
 
 def load_config(config_path: str) -> dict[str, Any]:
     """Load configuration from TOML file."""
     try:
-        with open(config_path, "rb") as f:
-            config = tomllib.load(f)
+        with open(config_path, "rb") as file:
+            config = tomllib.load(file)
         return config
     except FileNotFoundError:
         print(f"Error: Configuration file not found: {config_path}")
         print("Run with --create to generate a template.")
         sys.exit(1)
-    except Exception as e:
-        print(f"Error parsing configuration file: {e}")
+    except Exception as error:
+        print(f"Error parsing configuration file: {error}")
         sys.exit(1)
 
 
@@ -125,17 +148,17 @@ def read_data(csv_path: str, config: dict[str, Any]) -> pd.DataFrame:
     case_sensitive = config.get("case_sensitive_columns", True)
 
     # Option: decimal_separator
-    decimal_sep = config.get("decimal_separator", ".")
+    decimal_separator = config.get("decimal_separator", ".")
 
     # Option: thousand_separator
-    thousand_sep = config.get("thousand_separator", None)
+    thousand_separator = config.get("thousand_separator", None)
 
     try:
-        df = pd.read_csv(
-            csv_path, 
+        dataframe = pd.read_csv(
+            csv_path,
             sep=separator,
-            decimal=decimal_sep,
-            thousands=thousand_sep
+            decimal=decimal_separator,
+            thousands=thousand_separator,
         )
     except FileNotFoundError:
         print(f"Error: CSV file not found: {csv_path}")
@@ -143,155 +166,197 @@ def read_data(csv_path: str, config: dict[str, Any]) -> pd.DataFrame:
     except pd.errors.EmptyDataError:
         print(f"Error: CSV file is empty: {csv_path}")
         sys.exit(1)
-    except pd.errors.ParserError as e:
-        print(f"Error parsing CSV: {e}")
+    except pd.errors.ParserError as error:
+        print(f"Error parsing CSV: {error}")
         sys.exit(1)
 
     # Option: case_sensitive_columns
     if not case_sensitive:
-        df.columns = df.columns.str.lower()
+        dataframe.columns = dataframe.columns.str.lower()
 
-    return df
+    return dataframe
 
 
-def validate_columns(df: pd.DataFrame, x_col: str, y_col: str | list[str], config: dict[str, Any]) -> tuple:
+def validate_columns(
+    dataframe: pd.DataFrame,
+    x_column: str,
+    y_column: str | list[str],
+    config: dict[str, Any],
+) -> tuple[str, list[str]]:
     """Validate that required columns exist in the dataframe."""
     # Option: case_sensitive_columns
     case_sensitive = config.get("case_sensitive_columns", True)
-    available_cols = df.columns.tolist()
+    available_columns = dataframe.columns.tolist()
 
-    def check_col(col: str, col_type: str) -> str:
-        search_name = col if case_sensitive else col.lower()
-        matching_cols = [c for c in available_cols if (c if case_sensitive else c.lower()) == search_name]
+    def find_column(column_name: str, column_type: str) -> str:
+        search_name = column_name if case_sensitive else column_name.lower()
+        matching_columns = [
+            column
+            for column in available_columns
+            if (column if case_sensitive else column.lower()) == search_name
+        ]
 
-        if not matching_cols:
-            print(f"Error: {col_type} column '{col}' not found in CSV.")
-            print(f"Available columns: {', '.join(available_cols)}")
+        if not matching_columns:
+            print(f"Error: {column_type} column '{column_name}' not found in CSV.")
+            print(f"Available columns: {', '.join(available_columns)}")
             sys.exit(1)
 
-        return matching_cols[0]
+        return matching_columns[0]
 
     # Option: x_column
-    actual_x = check_col(x_col, "x-axis")
+    actual_x_column = find_column(x_column, "x-axis")
 
     # Option: y_column
-    y_cols = [y_col] if isinstance(y_col, str) else y_col
-    actual_y = []
-    for col in y_cols:
-        actual_name = check_col(col, "y-axis")
-        actual_y.append(actual_name)
+    y_column_names = [y_column] if isinstance(y_column, str) else y_column
+    actual_y_columns = []
+    for column_name in y_column_names:
+        actual_name = find_column(column_name, "y-axis")
+        actual_y_columns.append(actual_name)
 
-    for col in actual_y:
-        df[col] = pd.to_numeric(df[col], errors='coerce')
+    for column_name in actual_y_columns:
+        dataframe[column_name] = pd.to_numeric(
+            dataframe[column_name], errors="coerce"
+        )
 
-    for col in actual_y:
-        nan_count = df[col].isna().sum()
+    for column_name in actual_y_columns:
+        nan_count = dataframe[column_name].isna().sum()
         if nan_count > 0:
-            print(f"Warning: {nan_count} non-numeric values found in column '{col}' and converted to NaN")
+            print(
+                f"Warning: {nan_count} non-numeric values found in column "
+                f"'{column_name}' and converted to NaN"
+            )
 
-    return actual_x, actual_y
+    return actual_x_column, actual_y_columns
 
 
-def create_and_save_plot(df: pd.DataFrame, csv_path: str, config: dict[str, Any],
-                         backend: str,
-                         all_dfs: list[pd.DataFrame] | None = None,
-                         csv_names: list[str] | None = None) -> None:
+def create_and_save_plot(
+    dataframe: pd.DataFrame,
+    csv_path: str,
+    config: dict[str, Any],
+    backend: str,
+    all_dataframes: list[pd.DataFrame] | None = None,
+    csv_names: list[str] | None = None,
+) -> None:
     """Delegate to appropriate backend for plotting.
 
-    If all_dfs/csv_names are provided (multi-CSV mode), all datasets are
+    If all_dataframes/csv_names are provided (multi-CSV mode), all datasets are
     plotted together on a single figure, each labeled by its CSV filename.
     """
     # Validate columns first (on the first dataframe)
-    x_col = config["x_column"]
-    y_col = config["y_column"]
-    actual_x, actual_y_columns = validate_columns(df, x_col, y_col, config)
+    x_column = config["x_column"]
+    y_column = config["y_column"]
+    actual_x_column, actual_y_columns = validate_columns(
+        dataframe, x_column, y_column, config
+    )
 
     # Add validated columns to config for backend use
-    config['_validated_columns'] = (actual_x, actual_y_columns)
+    config["_validated_columns"] = (actual_x_column, actual_y_columns)
 
     if backend == "matplotlib":
-        if all_dfs is not None:
-            fig = graph_matplotlib.create_multi_plot(all_dfs, csv_names, config)
-            graph_matplotlib.save_or_show_plot(fig, csv_path, config)
+        if all_dataframes is not None:
+            figure = graph_matplotlib.create_multi_plot(
+                all_dataframes, csv_names, config
+            )
+            graph_matplotlib.save_or_show_plot(figure, csv_path, config)
         else:
-            fig = graph_matplotlib.create_plot(df, config)
-            graph_matplotlib.save_or_show_plot(fig, csv_path, config)
+            figure = graph_matplotlib.create_plot(dataframe, config)
+            graph_matplotlib.save_or_show_plot(figure, csv_path, config)
     elif backend == "plotly":
-        if all_dfs is not None:
-            fig = graph_plotly.create_multi_plot(all_dfs, csv_names, config)
-            graph_plotly.save_or_show_plot(fig, csv_path, config)
+        if all_dataframes is not None:
+            figure = graph_plotly.create_multi_plot(all_dataframes, csv_names, config)
+            graph_plotly.save_or_show_plot(figure, csv_path, config)
         else:
-            fig = graph_plotly.create_plot(df, config)
-            graph_plotly.save_or_show_plot(fig, csv_path, config)
+            figure = graph_plotly.create_plot(dataframe, config)
+            graph_plotly.save_or_show_plot(figure, csv_path, config)
     else:
-        print(f"Error: Unsupported backend '{backend}'. Use 'matplotlib' or 'plotly'.")
+        print(
+            f"Error: Unsupported backend '{backend}'. Use 'matplotlib' or 'plotly'."
+        )
         sys.exit(1)
 
-def assert_same_columns(dataframes: list[pd.DataFrame], csv_paths: list[str]) -> None:
+
+def assert_same_columns(
+    dataframes: list[pd.DataFrame], csv_paths: list[str]
+) -> None:
     """Assert that all dataframes share identical column names."""
     if len(dataframes) < 2:
         return
-    reference_cols = list(dataframes[0].columns)
-    for df, path in zip(dataframes[1:], csv_paths[1:]):
-        other_cols = list(df.columns)
-        if other_cols != reference_cols:
-            print(f"Error: CSV files have mismatched columns.")
-            print(f"  Reference file:  {csv_paths[0]} -> {reference_cols}")
-            print(f"  Mismatched file: {path}      -> {other_cols}")
-            print("All CSV files must have identical column names to be plotted together.")
+    reference_columns = list(dataframes[0].columns)
+    for dataframe, path in zip(dataframes[1:], csv_paths[1:]):
+        other_columns = list(dataframe.columns)
+        if other_columns != reference_columns:
+            print("Error: CSV files have mismatched columns.")
+            print(f"  Reference file:  {csv_paths[0]} -> {reference_columns}")
+            print(f"  Mismatched file: {path}      -> {other_columns}")
+            print(
+                "All CSV files must have identical column names to be plotted "
+                "together."
+            )
             sys.exit(1)
 
 
 def main() -> None:
     """Main execution function."""
-    args = parse_arguments()
+    arguments = parse_arguments()
 
     # Option: --list-options
-    if args.list_options:
+    if arguments.list_options:
         list_config_options()
         sys.exit(0)
 
     # Option: --create
-    if args.create:
-        if args.csv_file:
+    if arguments.create:
+        if arguments.csv_files:
             print("Error: --create cannot be used with a CSV file argument.")
             sys.exit(1)
         create_template_config()
         sys.exit(0)
 
-    if not args.csv_file:
-        print("Error: CSV file path is required (unless using --list-options or --create).")
+    if not arguments.csv_files:
+        print(
+            "Error: CSV file path is required (unless using --list-options or "
+            "--create)."
+        )
         sys.exit(1)
 
     # Load configuration
-    config = load_config(args.config)
+    config = load_config(arguments.config)
 
     # Determine backend
-    backend = args.backend or config.get("backend", "matplotlib")
+    backend = arguments.backend or config.get("backend", "matplotlib")
     if backend not in ["matplotlib", "plotly"]:
-        print(f"Error: Invalid backend '{backend}'. Must be 'matplotlib' or 'plotly'.")
+        print(
+            f"Error: Invalid backend '{backend}'. Must be 'matplotlib' or 'plotly'."
+        )
         sys.exit(1)
 
     # Validate required config options
-    required = ["x_column", "y_column"]
-    for opt in required:
-        if opt not in config:
-            print(f"Error: Missing required configuration option: {opt}")
+    required_options = ["x_column", "y_column"]
+    for option in required_options:
+        if option not in config:
+            print(f"Error: Missing required configuration option: {option}")
             sys.exit(1)
 
     # Read CSV data
-    csv_paths = args.csv_file
+    csv_paths = arguments.csv_files
     if len(csv_paths) == 1:
         # Single CSV: original behaviour
-        df = read_data(csv_paths[0], config)
-        create_and_save_plot(df, csv_paths[0], config, backend)
+        dataframe = read_data(csv_paths[0], config)
+        create_and_save_plot(dataframe, csv_paths[0], config, backend)
     else:
         # Multi-CSV: read all, verify identical columns, plot together
         dataframes = [read_data(path, config) for path in csv_paths]
         assert_same_columns(dataframes, csv_paths)
         csv_names = [Path(path).stem for path in csv_paths]
-        create_and_save_plot(dataframes[0], csv_paths[0], config, backend,
-                             all_dfs=dataframes, csv_names=csv_names)
+        create_and_save_plot(
+            dataframes[0],
+            csv_paths[0],
+            config,
+            backend,
+            all_dataframes=dataframes,
+            csv_names=csv_names,
+        )
+
 
 if __name__ == "__main__":
     main()
