@@ -76,3 +76,6 @@
 # Rotate x-axis labels (degrees)
 # x_tick_rotation = 0
 
+# Hard set x tick interval based on range observed in all datasets
+# x_range_tick_interval = "5min"   # e.g. one tick every 10 units across all data
+# x_time_format = "hh:mm"          # optional; auto already defaults two-part to hh:mm

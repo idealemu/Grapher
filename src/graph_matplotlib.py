@@ -6,6 +6,94 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 from typing import Dict, Any
 
+def parse_time_seconds(values, fmt="auto"):
+    """Parse hh:mm / mm:ss / h:mm:ss time strings to total seconds.
+
+    fmt: "auto" (default), "hh:mm", "mm:ss", or "h:mm:ss".
+    In auto mode, a three-part value is h:mm:ss; a two-part value defaults to
+    hh:mm since elapsed-time columns like "Time" are overwhelmingly hours:min.
+    Return None if nothing matches.
+    """
+    s = pd.Series(values).astype(str).str.strip()
+    n = s.str.count(':') + 1
+
+    fmt = (fmt or "auto").lower()
+    if fmt == "auto":
+        fmt = "h:mm:ss" if (n == 3).any() else "hh:mm"
+
+    if fmt == "mm:ss":                       # 0:05 -> 5s
+        m = s.str.extract(r'^(?P<m>\d+):(?P<s>[0-5]?\d)$', expand=True)
+        if m['m'].notna().any():
+            return m['m'].astype(float) * 60 + m['s'].astype(float)
+    elif fmt == "hh:mm":                     # 2:01 -> 7260s
+        h = s.str.extract(r'^(?P<h>\d+):(?P<m>\d{2})$', expand=True)
+        if h['h'].notna().any():
+            return h['h'].astype(float) * 3600 + h['m'].astype(float) * 60
+    elif fmt == "h:mm:ss":                   # 1:02:03 -> 3723s
+        h = s.str.extract(r'^(?P<h>\d+):(?P<m>[0-5]?\d):(?P<s>[0-5]?\d)$',
+                          expand=True)
+        if h['h'].notna().any():
+            return (h['h'].astype(float) * 3600 + h['m'].astype(float) * 60
+                    + h['s'].astype(float))
+    else:                                    # plain numeric
+        return pd.to_numeric(s, errors='coerce')
+    return None
+
+def format_time_seconds(sec):
+    """Seconds -> h:mm, e.g. 300 -> '0:05', 7260 -> '2:01'."""
+    sec = int(round(sec))
+    h, rem = divmod(sec, 3600)
+    m, _ = divmod(rem, 60)
+    return f"{h}:{m:02d}"
+
+def parse_interval_seconds(val):
+    """Accept an interval as plain seconds (300) or '5min'/'5m' -> seconds."""
+    if val is None:
+        return None
+    s = str(val).strip().lower()
+    if s.endswith('min'):
+        try:
+            return float(s[:-3]) * 60
+        except ValueError:
+            return None
+    if s.endswith('m'):
+        try:
+            return float(s[:-1]) * 60
+        except ValueError:
+            return None
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+def convert_x_to_numeric(x_series):
+    """Best-effort numeric conversion of x values, detecting known formats.
+
+    Handles: plain numbers, 'mm:ss', and 'h:mm:ss' time strings (-> total
+    seconds). Returns a numeric pd.Series, or None if no format matches.
+    """
+    s = pd.Series(x_series)
+    cleaned = s.astype(str).str.strip()
+
+    # 1) Plain numeric values (int/float, incl. negatives & decimals)
+    num = pd.to_numeric(cleaned, errors='coerce')
+    if num.notna().any():
+        return num
+
+    # 2) mm:ss  (e.g. "0:05" -> 5 seconds)
+    mmss = cleaned.str.extract(r'^(?P<m>\d+):(?P<s>[0-5]?\d)$', expand=True)
+    if mmss['m'].notna().any():
+        return mmss['m'].astype(float) * 60 + mmss['s'].astype(float)
+
+    # 3) h:mm:ss  (e.g. "1:02:03" -> 3723 seconds)
+    hms = cleaned.str.extract(
+        r'^(?P<h>\d+):(?P<m>[0-5]?\d):(?P<s>[0-5]?\d)$', expand=True)
+    if hms['h'].notna().any():
+        return (hms['h'].astype(float) * 3600
+                + hms['m'].astype(float) * 60
+                + hms['s'].astype(float))
+
+    return None
 
 def apply_tick_interval(ax, axis: str, config: Dict[str, Any], is_explicit: bool = False):
     """Apply tick interval filtering to reduce tick density."""
@@ -65,6 +153,64 @@ def apply_tick_interval(ax, axis: str, config: Dict[str, Any], is_explicit: bool
         if labels:
             set_labels([labels[i] for i in new_tick_indices])
 
+
+def apply_x_range_ticks(ax, dataframes, config, x_col,
+                        is_position_based=False, global_x=None):
+    """Place evenly spaced x-ticks across the full data range.
+
+    Config option: x_range_tick_interval (interval step, must be > 0).
+    Uses a numeric interpretation of x (plain numbers, or mm:ss / h:mm:ss
+    time strings -> seconds) so an even spread can be computed even when the
+    raw x values are strings.
+    """
+    interval = config.get("x_range_tick_interval")
+    if interval is None:
+        return False
+    try:
+        interval = float(interval)
+    except (TypeError, ValueError):
+        print("Warning: x_range_tick_interval must be a number; ignoring.")
+        return False
+    if interval <= 0:
+        return False
+
+    import numpy as np
+
+    combined = pd.concat([df[x_col] for df in dataframes], ignore_index=True)
+    x_nums = convert_x_to_numeric(combined)
+    if x_nums is None:
+        print("Warning: x_range_tick_interval could not interpret x data "
+              "(not numeric, mm:ss, or h:mm:ss); skipping.")
+        return False
+    x_nums = x_nums.dropna()
+    if x_nums.empty:
+        return False
+
+    xmin, xmax = float(x_nums.min()), float(x_nums.max())
+
+    start = np.floor(xmin / interval) * interval
+    end = np.ceil(xmax / interval) * interval
+    tick_vals = np.arange(start, end + interval * 1e-9, interval)
+
+    if is_position_based and global_x is not None:
+        # Category axis: snap each interval tick to the nearest actual x
+        # value, and label it with the original (pre-conversion) string.
+        g_nums = convert_x_to_numeric(global_x)
+        if g_nums is None or g_nums.dropna().empty:
+            return False
+        g_nums = g_nums.dropna()
+        pos_list, lab_list = [], []
+        for v in tick_vals:
+            idx = (g_nums - v).abs().idxmin()
+            pos_list.append(idx)          # axis position 0..N-1
+            lab_list.append(global_x[idx])
+        ax.set_xticks(pos_list)
+        ax.set_xticklabels(lab_list)
+    else:
+        ax.set_xticks(tick_vals)
+        ax.set_xticklabels([f"{v:g}" for v in tick_vals])
+
+    return True
 
 def create_plot(df: pd.DataFrame, config: Dict[str, Any]) -> plt.Figure:
     """Create the plot using matplotlib."""
@@ -219,37 +365,16 @@ def save_or_show_plot(fig: plt.Figure, csv_path: str, config: Dict[str, Any]) ->
     else:
         plt.show()
 
-def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
-                      config: Dict[str, Any]) -> plt.Figure:
-    """Plot multiple datasets on the same figure, one line per CSV file."""
-    # Option: plot_type
+def create_multi_plot(dataframes, csv_names, config):
     plot_type = config.get("plot_type", "line")
-
-    # Option: title
     title = config.get("title", "CSV Data Plot")
-
-    # Option: legend
     legend = config.get("legend", True)
-
-    # Option: bar_count_labels
     bar_labels = config.get("bar_count_labels", False)
-
-    # Option: sort_by_x
     sort_by_x = config.get("sort_by_x", False)
-
-    # Option: x_label
     x_label = config.get("x_label", config["x_column"])
-
-    # Option: y_label
     y_label = config.get("y_label", None)
-
-    # Option: figsize
     figsize = config.get("figsize", [12, 7])
-
-    # Option: x_tick_rotation
     x_tick_rotation = config.get("x_tick_rotation", 0)
-
-    # Get validated columns from config
     actual_x, actual_y_columns = config['_validated_columns']
 
     if y_label is None:
@@ -258,26 +383,49 @@ def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
     n_datasets = len(dataframes)
     n_y_cols = len(actual_y_columns)
 
-    # ----- sort_by_x: single global chronological x ordering across ALL datasets
+
+    # ---- Range-tick time mode: evenly spaced ticks over a stretched, real
+    #      proportional time axis. x_range_tick_interval sets the spacing.
+    interval_s = parse_interval_seconds(config.get("x_range_tick_interval"))
+    time_mode = False
+    x_time_map = {}
+    if interval_s and interval_s > 0 and sort_by_x:
+        combined_x = pd.concat([df[actual_x] for df in dataframes],
+                               ignore_index=True)
+        fmt = config.get("x_time_format", "auto")
+        seconds = parse_time_seconds(combined_x, fmt)
+        if seconds is not None and not seconds.dropna().empty:
+            time_mode = True
+            x_time_map = dict(zip(combined_x.astype(str).tolist(),
+                                  seconds.astype(float).tolist()))
+
+    # ---- Build plot dataframes with the x representation to use
+    plot_dfs = []
     global_x = None
-    plot_dfs: list[pd.DataFrame] = []
-    if sort_by_x:
-        combined_x = pd.concat([df[actual_x] for df in dataframes], ignore_index=True)
+    for df in dataframes:
+        d = df.copy()
+        if time_mode:
+            d['_x_numeric'] = d[actual_x].astype(str).map(x_time_map)
+            d = d.sort_values('_x_numeric')
+        else:
+            d = d.copy()
+        plot_dfs.append(d)
+
+    if sort_by_x and not time_mode:
+        # existing position-based chronological ordering
+        combined_x = pd.concat([df[actual_x] for df in dataframes],
+                               ignore_index=True)
         try:
             global_x = combined_x.sort_values().drop_duplicates().tolist()
         except TypeError:
-            # Mixed / non-sortable types: fall back to string sort
             global_x = combined_x.astype(str).sort_values().drop_duplicates().tolist()
         x_positions = {v: i for i, v in enumerate(global_x)}
-        for df in dataframes:
-            d = df.copy()
+        for d in plot_dfs:
             d['_x_pos'] = d[actual_x].map(x_positions)
-            d = d.sort_values('_x_pos')  # keep each line in chronological order
-            plot_dfs.append(d)
-    else:
-        plot_dfs = [df.copy() for df in dataframes]
+            d = d.sort_values('_x_pos')
 
     fig, ax = plt.subplots(figsize=figsize)
+
 
     # Option: y_limit_min, y_limit_max
     y_limit_min = config.get("y_limit_min", None)
@@ -297,12 +445,16 @@ def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
 
     # Plot each dataset, labeling each trace with its CSV filename stem
     for ds_idx, (df, csv_name) in enumerate(zip(plot_dfs, csv_names)):
-        # When sorting, plot against the shared chronological indices
-        x_data = df['_x_pos'] if sort_by_x else df[actual_x]
+        if time_mode:
+            x_data = df['_x_numeric']
+        elif sort_by_x:
+            x_data = df['_x_pos']
+        else:
+            x_data = df[actual_x]
 
         for i, col in enumerate(actual_y_columns):
             y_data = df[col]
-            label = csv_name  # legend maps each line to its CSV file
+            label = csv_name
 
             # Option: plot_type
             if plot_type == "line":
@@ -335,18 +487,43 @@ def create_multi_plot(dataframes: list[pd.DataFrame], csv_names: list[str],
     ax.set_xlabel(x_label, fontsize=12)
     ax.set_ylabel(y_label, fontsize=12)
 
-    # ----- Force a chronological category axis when sort_by_x is on -----
-    # Position ticks at each global x value and label them with the real values.
+    # ---- X ticks
     explicit_x_ticks = "x_ticks" in config
-    if sort_by_x and global_x is not None and not explicit_x_ticks:
+    if time_mode:
+        # Real proportional time axis that stretches with the data.
+        secs = pd.concat([df['_x_numeric'] for df in plot_dfs],
+                         ignore_index=True).dropna()
+        xmin_s, xmax_s = float(secs.min()), float(secs.max())
+        ax.set_xlim(xmin_s, xmax_s)
+        # Exact ticks at the interval, spanning the whole range
+        import numpy as np
+        start = np.floor(xmin_s / interval_s) * interval_s
+        end = np.ceil(xmax_s / interval_s) * interval_s
+        ax.set_xticks(np.arange(start, end + interval_s * 1e-9, interval_s))
+        ax.xaxis.set_major_formatter(
+            plt.FuncFormatter(lambda v, _: format_time_seconds(v)))
+    elif sort_by_x and global_x is not None and not explicit_x_ticks:
         ax.set_xticks(range(len(global_x)))
         ax.set_xticklabels(global_x)
     if explicit_x_ticks:
         ax.set_xticks(config["x_ticks"])
 
+
     # Option: x_tick_labels
-    if "x_tick_labels" in config:
-        ax.set_xticklabels(config["x_tick_labels"])
+    # ----- Force a chronological category axis when sort_by_x is on -----
+    explicit_x_ticks = "x_ticks" in config
+    is_position_based = sort_by_x and global_x is not None
+
+    # Option: x_range_tick_interval - evenly spaced ticks over full range
+    range_ticks_applied = apply_x_range_ticks(
+        ax, dataframes, config, actual_x, is_position_based, global_x
+    )
+
+    if not range_ticks_applied and is_position_based and not explicit_x_ticks:
+        ax.set_xticks(range(len(global_x)))
+        ax.set_xticklabels(global_x)
+    if explicit_x_ticks:
+        ax.set_xticks(config["x_ticks"])
 
     # Option: y_ticks
     explicit_y_ticks = "y_ticks" in config
